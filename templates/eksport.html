@@ -5,7 +5,7 @@
 	<div class="filter-section">
 		<div class="filter-header" style="text-align: center;">
 			<h2>Eksporter lokal database</h2>
-			<p>Last ned en kopi av den lokale SQLite-databasen. Filen inneholder HaveIBeenPwned-e-poster og skal ikke legges i Git.</p>
+			<p>Last ned en gzip-komprimert kopi av den lokale SQLite-databasen. Filen inneholder HaveIBeenPwned-e-poster og skal ikke legges i Git.</p>
 		</div>
 	</div>
 
@@ -17,9 +17,9 @@
 				<p><strong>Sist endret:</strong> {{ db_mtime|date:"Y-m-d H:i" }}</p>
 			{% endif %}
 			<p style="margin-top: 1.5rem;">
-				<a href="{% url 'eksport_database' %}" style="display: inline-block; background: #263238; color: #fff; padding: 0.6rem 1.2rem; text-decoration: none; border-radius: 4px;">Last ned database</a>
+				<a href="{% url 'eksport_database' %}" style="display: inline-block; background: #263238; color: #fff; padding: 0.6rem 1.2rem; text-decoration: none; border-radius: 4px;">Last ned komprimert database</a>
 			</p>
-			<p style="margin-top: 1rem; color: #546E7A;">Nedlastingen lager først en konsistent kopi, så den kan ta litt tid på en stor database.</p>
+			<p style="margin-top: 1rem; color: #546E7A;">Nedlastingen lager først en konsistent kopi og komprimerer den med gzip (.sqlite3.gz). Dette kan ta litt tid på en stor database, men filen blir vesentlig mindre å flytte.</p>
 		{% else %}
 			<p>Databasefilen ble ikke funnet på serveren.</p>
 		{% endif %}

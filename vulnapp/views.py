@@ -6,6 +6,8 @@ import json
 import datetime
 import sqlite3
 import tempfile
+import gzip
+import shutil
 
 from django.conf import settings
 from django.shortcuts import render, redirect
@@ -1024,18 +1026,20 @@ def push_pushover(message):
 
 
 class _CleanupFileResponse(FileResponse):
-	"""Stream a temp SQLite backup and delete it when the download finishes."""
+	"""Stream a temp export file and delete temp copies when the download finishes."""
 
 	def __init__(self, path, *args, **kwargs):
-		self._cleanup_path = path
+		cleanup_paths = kwargs.pop("cleanup_paths", None)
+		self._cleanup_paths = list(cleanup_paths or [path])
 		super().__init__(open(path, "rb"), *args, **kwargs)
 
 	def close(self):
 		super().close()
-		try:
-			os.unlink(self._cleanup_path)
-		except OSError:
-			pass
+		for cleanup_path in self._cleanup_paths:
+			try:
+				os.unlink(cleanup_path)
+			except OSError:
+				pass
 
 
 def _sqlite_db_path():
@@ -1079,8 +1083,15 @@ def eksport(request):
 	})
 
 
+def _unlink_quiet(path):
+	try:
+		os.unlink(path)
+	except OSError:
+		pass
+
+
 def eksport_database(request):
-	"""Download a consistent copy of the local SQLite database."""
+	"""Download a gzip-compressed consistent copy of the local SQLite database."""
 	db_path = _sqlite_db_path()
 	if not os.path.isfile(db_path):
 		raise Http404("Databasefilen ble ikke funnet.")
@@ -1091,6 +1102,7 @@ def eksport_database(request):
 		dir=str(settings.BASE_DIR),
 	)
 	os.close(fd)
+	gz_path = tmp_path + ".gz"
 	src = sqlite3.connect(db_path)
 	dst = sqlite3.connect(tmp_path)
 	try:
@@ -1098,18 +1110,29 @@ def eksport_database(request):
 	except Exception:
 		dst.close()
 		src.close()
-		try:
-			os.unlink(tmp_path)
-		except OSError:
-			pass
+		_unlink_quiet(tmp_path)
 		raise
 	dst.close()
 	src.close()
 
+	try:
+		with open(tmp_path, "rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
+			shutil.copyfileobj(f_in, f_out, length=1024 * 1024)
+	except Exception:
+		_unlink_quiet(tmp_path)
+		_unlink_quiet(gz_path)
+		raise
+	_unlink_quiet(tmp_path)
+
 	stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-	filename = "vulntracker_db_%s.sqlite3" % stamp
-	response = _CleanupFileResponse(tmp_path, as_attachment=True, filename=filename)
-	response["Content-Type"] = "application/vnd.sqlite3"
+	filename = "vulntracker_db_%s.sqlite3.gz" % stamp
+	response = _CleanupFileResponse(
+		gz_path,
+		as_attachment=True,
+		filename=filename,
+		cleanup_paths=[gz_path],
+	)
+	response["Content-Type"] = "application/gzip"
 	return response
 
 

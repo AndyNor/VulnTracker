@@ -1,6 +1,8 @@
 
 *.pyc
 *.sqlite3
+*.sqlite3.gz
+vulntracker_export_*
 *migrations
 *project_secrets.py
 this_env.py
