@@ -4,9 +4,12 @@ import re
 import requests
 import json
 import datetime
+import sqlite3
+import tempfile
 
+from django.conf import settings
 from django.shortcuts import render, redirect
-from django.http import HttpResponse, JsonResponse, HttpResponseRedirect
+from django.http import HttpResponse, JsonResponse, HttpResponseRedirect, FileResponse, Http404
 from django.utils import timezone
 from django.shortcuts import render, get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
@@ -1018,3 +1021,103 @@ def push_pushover(message):
 			print(f"Error: Kan ikke sende til pushover grunnet {e}")
 		return
 	print(f"Pushover er ikke konfigurert")
+
+
+class _CleanupFileResponse(FileResponse):
+	"""Stream a temp SQLite backup and delete it when the download finishes."""
+
+	def __init__(self, path, *args, **kwargs):
+		self._cleanup_path = path
+		super().__init__(open(path, "rb"), *args, **kwargs)
+
+	def close(self):
+		super().close()
+		try:
+			os.unlink(self._cleanup_path)
+		except OSError:
+			pass
+
+
+def _sqlite_db_path():
+	return str(settings.DATABASES["default"]["NAME"])
+
+
+def _format_filesize(num_bytes):
+	if num_bytes is None:
+		return "ukjent"
+	size = float(num_bytes)
+	for unit in ("B", "KB", "MB", "GB"):
+		if size < 1024 or unit == "GB":
+			if unit == "B":
+				return "%d %s" % (int(size), unit)
+			return "%.1f %s" % (size, unit)
+		size /= 1024
+	return "%d B" % num_bytes
+
+
+def _hibp_domains_path():
+	return os.path.join(str(settings.BASE_DIR), "static", "files", "hibp_domains.txt")
+
+
+def eksport(request):
+	"""Show download page for the local VulnTracker SQLite database."""
+	db_path = _sqlite_db_path()
+	db_exists = os.path.isfile(db_path)
+	db_size = os.path.getsize(db_path) if db_exists else None
+	db_mtime = None
+	if db_exists:
+		db_mtime = datetime.datetime.fromtimestamp(os.path.getmtime(db_path))
+	hibp_path = _hibp_domains_path()
+	hibp_exists = os.path.isfile(hibp_path)
+	return render(request, "eksport.html", {
+		"db_exists": db_exists,
+		"db_filename": os.path.basename(db_path),
+		"db_size_label": _format_filesize(db_size),
+		"db_mtime": db_mtime,
+		"hibp_exists": hibp_exists,
+		"scan_status": fetch_scan_info(),
+	})
+
+
+def eksport_database(request):
+	"""Download a consistent copy of the local SQLite database."""
+	db_path = _sqlite_db_path()
+	if not os.path.isfile(db_path):
+		raise Http404("Databasefilen ble ikke funnet.")
+
+	fd, tmp_path = tempfile.mkstemp(
+		prefix="vulntracker_export_",
+		suffix=".sqlite3",
+		dir=str(settings.BASE_DIR),
+	)
+	os.close(fd)
+	src = sqlite3.connect(db_path)
+	dst = sqlite3.connect(tmp_path)
+	try:
+		src.backup(dst)
+	except Exception:
+		dst.close()
+		src.close()
+		try:
+			os.unlink(tmp_path)
+		except OSError:
+			pass
+		raise
+	dst.close()
+	src.close()
+
+	stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+	filename = "vulntracker_db_%s.sqlite3" % stamp
+	response = _CleanupFileResponse(tmp_path, as_attachment=True, filename=filename)
+	response["Content-Type"] = "application/vnd.sqlite3"
+	return response
+
+
+def eksport_hibp_domains(request):
+	"""Download the local HaveIBeenPwned domain list used by the HIBP job."""
+	hibp_path = _hibp_domains_path()
+	if not os.path.isfile(hibp_path):
+		raise Http404("hibp_domains.txt ble ikke funnet.")
+	response = FileResponse(open(hibp_path, "rb"), as_attachment=True, filename="hibp_domains.txt")
+	response["Content-Type"] = "text/plain; charset=utf-8"
+	return response

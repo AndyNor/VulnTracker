@@ -64,5 +64,8 @@ urlpatterns = [
 	path('shodan/stale/', views.shodan_stale, name='shodan_stale'),
 	path('add_comment/', views.add_comment, name='add_comment'),
 
+	path('eksport/', views.eksport, name='eksport'),
+	path('eksport/database/', views.eksport_database, name='eksport_database'),
+	path('eksport/hibp-domains/', views.eksport_hibp_domains, name='eksport_hibp_domains'),
 
 ]
